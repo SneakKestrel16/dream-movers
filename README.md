@@ -5,7 +5,9 @@ cannot sleep for bad memories: carry forty winks' worth of them out to the van b
 tools that hold grudges, in a house that rearranges itself, past a Lodger who wants everything left
 where it was. Whoever he catches comes back by parcel, wrong in some way.
 
-## Play here
+**Play: <https://sneakkestrel16.github.io/dream-movers/>** (updated on every push to `main`)
+
+## Run it yourself
 
 ```bash
 npm install
@@ -13,8 +15,8 @@ npm run dev
 ```
 
 Open <http://localhost:5180>. One player opens a van and shares the code or link; the host's tab
-runs the night, so it has to stay open. Friends elsewhere need the built page (`npm run build`,
-then `dist/`) on any static web host: there is no server to run.
+runs the night, so it has to stay open. There is no server to run: `npm run build` makes `dist/`,
+which any static web host can serve.
 
 Add `?net=local` to play between tabs of one browser, and `&seed=N` to replay a house (the host's
 console prints each night's seed).
