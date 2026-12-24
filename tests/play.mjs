@@ -178,7 +178,25 @@ async function end(context, errors, url, step) {
   );
 }
 
-const scenarios = { crew, lodger, end };
+/** A web server having a bad moment: every file fails once, and one sound never comes. */
+async function patchy(context, errors, url, step) {
+  const asked = new Set();
+  await context.route(/\/assets\/.*\.(glb|json|webp|m4a)/, (route) => {
+    const file = route.request().url();
+    if (asked.has(file) && !file.endsWith("/bell.m4a")) return route.continue();
+    asked.add(file);
+    return route.fulfill({ status: 503, body: "busy" });
+  });
+  const tab = await page(context, errors);
+  await tab.goto(url);
+  await tab.waitForSelector("#menu", { timeout: 25000 });
+  assert(asked.size > 100, `only ${asked.size} files were refused`);
+  assert.equal(await tab.evaluate(() => window.game.sound.missing.join()), "bell");
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("503") && !e.includes("bell")));
+  step(`loaded although ${asked.size} files failed the first time`);
+}
+
+const scenarios = { crew, lodger, end, patchy };
 const only = process.argv.slice(2);
 const [server, browser] = await Promise.all([serve(), open()]);
 const results = await Promise.all(

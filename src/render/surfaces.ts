@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { again } from "../fetch.ts";
 import sizes from "./surfaces.json";
 
 /** Light in the baked maps is divided by this; the same number as RANGE in tools/encode.py. */
@@ -34,7 +35,7 @@ const RELIEF: Record<string, number> = { felt: 0.8, gum: 0.9, tiles: 0.9, boards
 export async function loadSurfaces(anisotropy: number): Promise<void> {
   const loader = new THREE.TextureLoader();
   const load = async (name: string, kind: string, size: number) => {
-    const texture = await loader.loadAsync(`assets/textures/${name}_${kind}.webp`);
+    const texture = await again(() => loader.loadAsync(`assets/textures/${name}_${kind}.webp`));
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.setScalar(1 / size); // model coordinates are in metres
     texture.anisotropy = anisotropy;

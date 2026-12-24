@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { again, get } from "../fetch.ts";
 import { ROOM_NAMES, type RoomName, type RoomShape } from "../sim/types.ts";
 import { beamMaterial, skyDome, waterMaterial } from "./effects.ts";
 import { darkEnv, dress, type Extra, LIGHT_RANGE, Lit, patch, type RoomLight, shared } from "./surfaces.ts";
@@ -152,7 +153,9 @@ export class Room {
 
   static async load(name: RoomName, loader: GLTFLoader): Promise<Room> {
     const picture = async (mood: string) => {
-      const texture = await new THREE.TextureLoader().loadAsync(`assets/rooms/${name}_${mood}.webp`);
+      const texture = await again(() =>
+        new THREE.TextureLoader().loadAsync(`assets/rooms/${name}_${mood}.webp`),
+      );
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
       texture.channel = 1;
@@ -161,8 +164,8 @@ export class Room {
       return texture;
     };
     const [gltf, info, calm, mare] = await Promise.all([
-      loader.loadAsync(`assets/rooms/${name}.glb`),
-      fetch(`assets/rooms/${name}.json`).then((r) => r.json() as Promise<RoomInfo>),
+      again(() => loader.loadAsync(`assets/rooms/${name}.glb`)),
+      get(`assets/rooms/${name}.json`).then((r) => r.json() as Promise<RoomInfo>),
       picture("calm"),
       picture("mare"),
     ]);

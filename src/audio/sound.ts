@@ -1,3 +1,4 @@
+import { get } from "../fetch.ts";
 import type { V3 } from "../sim/types.ts";
 import index from "./index.json";
 
@@ -30,6 +31,8 @@ export interface Loop {
 export class Sound {
   private ctx: AudioContext | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
+  /** Sounds that never arrived. They stay silent; the night goes on. */
+  readonly missing: string[] = [];
   private master!: GainNode;
   private effects!: GainNode;
   private music!: GainNode;
@@ -60,8 +63,13 @@ export class Sound {
     this.setVolumes(this.volumes.master, this.volumes.music);
     await Promise.all(
       Object.keys(index).map(async (name) => {
-        const data = await fetch(`assets/audio/${name}.m4a`).then((r) => r.arrayBuffer());
-        this.buffers.set(name, await ctx.decodeAudioData(data));
+        try {
+          const data = await get(`assets/audio/${name}.m4a`).then((r) => r.arrayBuffer());
+          this.buffers.set(name, await ctx.decodeAudioData(data));
+        } catch (error) {
+          this.missing.push(name);
+          console.warn("no sound", name, error);
+        }
       }),
     );
   }

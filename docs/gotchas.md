@@ -15,3 +15,6 @@
 - **Node runs the `.ts` files directly** but refuses parameter properties and enums.
 - **postprocessing 6.39 wants three.js below 0.188**, hence the pinned version.
 - **The test browser's own mouse moves turn the player's head.** Move the mouse before aiming.
+- **GitHub Pages answers the odd request with 503.** `fetch` does not count that as a failure, and one
+  such answer kept the whole game on its loading screen. Load files through `src/fetch.ts`, which
+  tries again; `node tests/play.mjs patchy` refuses every file once.

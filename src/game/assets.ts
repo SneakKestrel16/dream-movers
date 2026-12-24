@@ -2,6 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { again, get } from "../fetch.ts";
 import { Room } from "../render/rooms.ts";
 import { loadSurfaces, setDarkEnv } from "../render/surfaces.ts";
 import type { View } from "../render/view.ts";
@@ -32,8 +33,8 @@ export async function loadAssets(
   const surfaces = step(loadSurfaces(Math.min(8, view.renderer.capabilities.getMaxAnisotropy())));
   const [, cast, things, , ...list] = await Promise.all([
     surfaces,
-    step(loader.loadAsync("assets/models/cast.glb")),
-    step(fetch("assets/models/cast.json").then((r) => r.json() as Promise<Record<string, ThingShape>>)),
+    step(again(() => loader.loadAsync("assets/models/cast.glb"))),
+    step(get("assets/models/cast.json").then((r) => r.json() as Promise<Record<string, ThingShape>>)),
     step(RAPIER.init()),
     ...ROOM_NAMES.map((name) => step(surfaces.then(() => Room.load(name, loader)))),
   ]);
