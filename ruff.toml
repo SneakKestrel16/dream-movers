@@ -1,0 +1,7 @@
+line-length = 220
+target-version = "py313"
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# Loop variables in the short-lived lambdas that place furniture are used at once.
+ignore = ["B023", "B007", "E501", "E731"]

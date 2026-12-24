@@ -1,0 +1,17 @@
+# Gotchas
+
+- **Rapier keeps applying a force until `resetForces`.** Pulls added up every step and threw the
+  piano through the roof.
+- **Rays find nothing until the world has stepped.** Moving a body is not enough. The client steps
+  its world every frame though nothing in it falls, and a test that cast rays before the first step
+  passed while the front door was blocked.
+- **The kerb's round fence once crossed the front door.** Bots noticed, not pictures. The rules
+  check now looks through every doorway.
+- **Blender lamp colours are used as given.** Converting them from sRGB made every room neon.
+- **Lettering smaller than about 20 cm bakes black**: too few texels. Give it a `glow` material.
+- **Metaball helpers left in the scene block light** even if they are not exported. Remove the object.
+- **Backwards-wound sheets bake black.** Pass `flip=True` to `Kit.surface`.
+- **AAC pads sound files**, so loops carry 0.2 s of themselves at both ends and play between.
+- **Node runs the `.ts` files directly** but refuses parameter properties and enums.
+- **postprocessing 6.39 wants three.js below 0.188**, hence the pinned version.
+- **The test browser's own mouse moves turn the player's head.** Move the mouse before aiming.

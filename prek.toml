@@ -1,0 +1,21 @@
+# Checks before every commit. Install with `prek install`; run by hand from Git Bash.
+#:schema https://www.schemastore.org/prek.json
+
+[[repos]]
+repo = "builtin"
+hooks = [
+    { id = "trailing-whitespace" },
+    { id = "end-of-file-fixer" },
+    { id = "mixed-line-ending", args = ["--fix=lf"] },
+    { id = "check-merge-conflict" },
+    { id = "check-added-large-files", args = ["--maxkb=6000"] },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+    { id = "biome", name = "biome", entry = "npx biome check", language = "system", pass_filenames = false, files = '\.(ts|mjs|json|css|html)$' },
+    { id = "types", name = "types", entry = "npx tsc --noEmit", language = "system", pass_filenames = false, files = '\.ts$' },
+    { id = "rules", name = "game rules", entry = "node tests/rules.mjs", language = "system", pass_filenames = false, files = '^(src/sim/|tests/|public/assets/(rooms|models)/.*\.json$)' },
+    { id = "ruff", name = "ruff", entry = ".venv/Scripts/ruff check", language = "system", files = '\.py$' },
+]
