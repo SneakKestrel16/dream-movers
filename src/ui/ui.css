@@ -18,7 +18,7 @@ body {
   background: #05040a;
   color: var(--cream);
   font:
-    400 17px / 1.4 "Alegreya Sans",
+    400 1.0625rem / 1.4 "Alegreya Sans",
     system-ui,
     sans-serif;
   user-select: none;
@@ -311,8 +311,23 @@ select:focus-visible {
   text-align: center;
   font-size: 1.12rem;
   white-space: nowrap;
+  border-radius: 7px;
+  background: rgba(8, 5, 14, 0.58);
+}
+#prompt:not(:empty) {
+  padding: 0.3rem 0.9rem 0.42rem;
+}
+#prompt.low {
+  top: auto;
+  bottom: 3.4rem;
+}
+#prompt.low:has(div) {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
 }
 #prompt b,
+.hints b,
 .keys b {
   display: inline-block;
   min-width: 1.6em;
@@ -402,6 +417,40 @@ select:focus-visible {
 #tool .mood.cross {
   color: #ff8f78;
 }
+.hints {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.9rem;
+  margin-top: 0.3rem;
+  font-size: 0.92rem;
+}
+#captions {
+  left: 1.8rem;
+  bottom: 8.5rem;
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+#captions div {
+  padding: 0.12rem 0.7rem 0.18rem 0.4rem;
+  font-size: 1.1rem;
+  border-radius: 4px;
+  background: rgba(8, 5, 14, 0.72);
+}
+#captions i {
+  display: inline-block;
+  width: 1.5em;
+  text-align: center;
+  font-style: normal;
+  color: var(--lamp);
+}
+#rate {
+  right: 1.9rem;
+  top: 4.2rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  text-shadow: 0 1px 3px #000;
+}
 #breath {
   left: 50%;
   bottom: 1.7rem;
@@ -474,6 +523,7 @@ select:focus-visible {
   overflow: auto;
   padding: 2rem 2.4rem 2.2rem;
   color: #34231b;
+  color-scheme: light;
   background: var(--paper);
   border-radius: 3px;
   box-shadow:
@@ -549,16 +599,99 @@ select:focus-visible {
 .sheet .plank.quiet {
   background: rgba(60, 38, 28, 0.86);
 }
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.7rem 0 0;
+  border-bottom: 2px solid rgba(80, 55, 40, 0.35);
+}
+.tabs button {
+  padding: 0.4rem 1rem 0.5rem;
+  font:
+    400 1.1rem Caprasimo,
+    Georgia,
+    serif;
+  color: #7b6551;
+  border-radius: 6px 6px 0 0;
+}
+.tabs button:hover {
+  color: #34231b;
+}
+.tabs button[aria-selected="true"] {
+  color: #2b1810;
+  background: linear-gradient(#ffd591, #e8a64c);
+}
 .options {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.75rem 1.4rem;
+  grid-template-columns: minmax(12rem, 0.8fr) 1fr;
+  gap: 0.75rem 1.6rem;
   align-items: center;
-  margin: 1rem 0;
+  align-content: start;
+  margin: 1.1rem 0;
+  min-height: min(20rem, 92vh - 15.5rem);
+  max-height: calc(92vh - 15.5rem);
+  overflow: auto;
+  padding: 0 0.6rem 0.3rem 0.2rem;
+}
+.options label small {
+  display: block;
+  line-height: 1.2;
+  color: #7b6551;
+}
+.options > div:not(.wide) {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.options .wide {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+}
+.options output {
+  min-width: 3.2rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .options input[type="range"] {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   accent-color: #b9682a;
+}
+.options input[type="checkbox"] {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: #b9682a;
+}
+.binds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 0.4rem 1.4rem;
+}
+.binds div {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.key {
+  min-width: 7.4rem;
+  padding: 0.16rem 0.6rem 0.22rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--paper);
+  background: #34231b;
+  border-radius: 5px;
+}
+.key:hover {
+  background: #5a3a28;
+}
+.key.moved {
+  background: #9a4d1d;
+}
+.key.waiting {
+  color: #2b1810;
+  background: var(--lamp);
 }
 .options select {
   padding: 0.35rem 0.6rem;

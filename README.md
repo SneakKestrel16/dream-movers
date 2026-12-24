@@ -7,6 +7,9 @@ where it was. Whoever he catches comes back by parcel, wrong in some way.
 
 **Play: <https://sneakkestrel16.github.io/dream-movers/>** (updated on every push to `main`)
 
+Settings cover sound, captions, picture, mouse and keys, press-instead-of-hold, and comfort (shaking,
+flicker, head bob, text size).
+
 ## Run it yourself
 
 ```bash

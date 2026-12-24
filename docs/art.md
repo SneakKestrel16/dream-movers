@@ -17,8 +17,14 @@ probes; reflections come from two photographs of each room taken at load.
 ## Everything else
 
 - `tools/textures.py` paints 15 seamless surfaces. A material's name picks one: `felt_coat` is felt.
-- `tools/blender/models.py` makes the cast. Joints are named empties the game turns
-  (`src/render/puppets.ts`).
+- `tools/blender/models.py` makes the cast; `bash tools/cast.sh` builds and packs it in about 25 s.
+  Joints are named empties the game turns (`src/render/puppets.ts`).
+- `tools/blender/bench.py` sews things onto curved bodies: `sew` lays a pocket or patch with a rolled
+  edge and stitches, `letter` bends lettering round, `path` lays a cord. All of them find the surface
+  by casting rays at it, given by `front`, `back`, `above`, `round_` or `globe`.
+- Cloth gets a pale nap at its edges and glass shows only where it turns away: `EDGE_GLSL` in
+  `src/render/surfaces.ts`.
+- `node tests/cast.mjs [set ...]` photographs the cast close up.
 - `tools/audio.py` renders every sound and song. Songs share one tempo and start together.
 
 ## Adding a room

@@ -18,8 +18,7 @@ scripts under `tools/` and committed under `public/assets/`. Facts live in `docs
 uv venv --python 3.13 .venv && uv pip install --python .venv/Scripts/python.exe numpy pillow scipy ruff
 .venv/Scripts/python tools/textures.py
 .venv/Scripts/python tools/audio.py
-"/c/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup --python tools/blender/models.py
-node tools/pack.mjs public/assets/models/cast.glb
+bash tools/cast.sh
 bash tools/bake.sh --samples=384 --texels=2048
 ```
 

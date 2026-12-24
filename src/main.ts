@@ -7,8 +7,9 @@ import { Round } from "./game/round.ts";
 import { Room, type ToGuest } from "./net/room.ts";
 import { LocalTransport, PeerTransport } from "./net/transport.ts";
 import { type Quality, View } from "./render/view.ts";
+import { type Action, prefs, restored, type Settings } from "./settings.ts";
 import type { Start } from "./sim/types.ts";
-import { type Settings, Ui } from "./ui/ui.ts";
+import { Ui } from "./ui/ui.ts";
 
 const query = new URLSearchParams(location.search);
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -31,13 +32,7 @@ const save = (key: string, value: object) => {
     // Private windows may refuse; the game works without.
   }
 };
-let settings = stored<Settings>("dream-movers-settings", {
-  volume: 0.8,
-  music: 0.7,
-  sensitivity: 1,
-  invert: false,
-  quality: "auto",
-});
+let settings = restored(stored("dream-movers-settings", {}));
 const mine = stored("dream-movers-me", { name: "", face: Math.floor(Math.random() * 4) });
 
 let assets: Assets;
@@ -50,12 +45,38 @@ let quality: Quality = "high";
 // --- settings --------------------------------------------------------------------------------------------
 function apply(s: Settings): void {
   settings = s;
+  Object.assign(prefs, s);
   save("dream-movers-settings", s);
-  sound.setVolumes(s.volume, s.music);
+  loudness();
   input.sensitivity = s.sensitivity;
   input.invert = s.invert;
-  const want = s.quality === "auto" ? quality : s.quality;
-  view.setQuality(want);
+  input.toggles = new Set<Action>([
+    ...(s.carryToggle ? ["Mouse0" as const] : []),
+    ...(s.crouchToggle ? ["KeyC" as const] : []),
+    ...(s.runToggle ? ["ShiftLeft" as const] : []),
+  ]);
+  input.bind(s.binds);
+  view.setQuality(s.quality === "auto" ? quality : s.quality);
+  view.setLook(s.brightness, s.grain);
+  ui.setText(s.text);
+  if (!s.rate) ui.rate(null);
+}
+
+function loudness(): void {
+  const quiet = settings.hush && document.hidden;
+  sound.setVolumes(quiet ? 0 : settings.volume, settings.music, settings.effects);
+}
+document.addEventListener("visibilitychange", loudness);
+
+/** Pictures a second, twice a second, for whoever wants to know. */
+const rate = { ms: 0, frames: 0 };
+function count(ms: number): void {
+  if (!settings.rate) return;
+  rate.ms += ms;
+  rate.frames++;
+  if (rate.ms < 500) return;
+  ui.rate(Math.round((rate.frames * 1000) / rate.ms));
+  rate.ms = rate.frames = 0;
 }
 
 /** Automatic picture: steps down when frames come slowly, and never back up, or it would swing. */
@@ -255,6 +276,10 @@ ui.onclick = () => {
   sound.play("click", { volume: 0.7 });
 };
 addEventListener("resize", () => !round && room && waiting());
+// Ctrl and W together close a tab, and they sit next to each other; the driver's tab is everybody's night.
+addEventListener("beforeunload", (e) => {
+  if (round?.running) e.preventDefault();
+});
 
 // --- go -----------------------------------------------------------------------------------------------------
 let last = performance.now();
@@ -264,6 +289,7 @@ function frame(now: number): void {
   last = now;
   const dt = Math.min(0.05, ms / 1000);
   watch(ms);
+  count(ms);
   if (round) round.frame(dt);
   else if (lobby) {
     lobby.frame(dt);

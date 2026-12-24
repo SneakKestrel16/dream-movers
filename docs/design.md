@@ -48,6 +48,16 @@ backfire, more likely the crosser it is, and feels better afterwards. Holding R 
 | Gulp | Sucks things in, holds one, spits it out | Swallows a friend, or blows you backwards |
 | Upsy-Daisy | Ties on a balloon; up to three a memory | You float |
 
+## Settings
+
+`src/settings.ts` holds every setting, its default and the key names; `main.ts` applies them and the
+rest of the game reads `prefs`. Input is translated to actions named after their default keys, so
+nothing past `src/game/input.ts` knows which key was pressed. Nothing here changes the rules: a
+player with captions or toggled carrying plays the same night as everyone else.
+
+- Someone whose system asks for reduced motion starts with less shaking, no head bob and steady lights.
+- Captions list only sounds that tell you something (`CAPTIONS` in `src/game/round.ts`).
+
 ## Left out for now
 
 Proximity voice (the sister game HUSH has it, over the same PeerJS links), spending winks between

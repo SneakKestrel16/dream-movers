@@ -3,7 +3,7 @@ import "@fontsource/alegreya-sans/400.css";
 import "@fontsource/alegreya-sans/700.css";
 import "./ui.css";
 import type { Member } from "../net/room.ts";
-import type { Quality } from "../render/view.ts";
+import { ACTIONS, type Action, defaults, keyFor, keyName, rebind, type Settings } from "../settings.ts";
 import { type Handicap, type MemoryKind, NIGHT, QUOTA, type Result, type ToolKind } from "../sim/types.ts";
 
 type Child = Node | string | null | undefined | false;
@@ -51,28 +51,7 @@ export const WRONGS: Record<Handicap, [string, string]> = {
   squeaky: ["Squeaky", "crouch, or everyone hears you"],
 };
 
-export interface Settings {
-  volume: number;
-  music: number;
-  sensitivity: number;
-  invert: boolean;
-  quality: Quality | "auto";
-}
-
-const KEYS: [string, string][] = [
-  ["W A S D", "walk"],
-  ["Shift", "run (loud)"],
-  ["C", "crouch (quiet)"],
-  ["Space", "jump"],
-  ["Left mouse", "hold to carry"],
-  ["Wheel", "nearer or farther"],
-  ["Right mouse", "use your tool"],
-  ["R", "hold to say sorry to it"],
-  ["E", "pick up a tool, ring the bell"],
-  ["Q", "put the tool down"],
-  ["F", "lamp on or off"],
-  ["G", "wave and shout"],
-];
+type Tab = "Sound" | "Picture" | "Controls" | "Comfort";
 
 const EYE = `<svg viewBox="0 0 132 74" aria-hidden="true"><defs><clipPath id="lidclip"><path id="opening" d="M6 40Q66 40 126 40Q66 40 6 40Z"/></clipPath></defs>
 <g clip-path="url(#lidclip)"><rect width="132" height="74" fill="#f7ead0"/><circle id="iris" cx="66" cy="38" r="17" fill="#4d7a63"/><circle id="pupil" cx="66" cy="38" r="8" fill="#17111c"/></g>
@@ -88,6 +67,8 @@ export class Ui {
   private menu: HTMLElement | null = null;
   private overlay: HTMLElement[] = [];
   private card: HTMLElement | null = null;
+  private tab: Tab = "Sound";
+  private back: (() => void) | null = null;
 
   constructor() {
     this.root.addEventListener(
@@ -98,6 +79,11 @@ export class Ui {
         this.onhover(),
     );
     this.root.addEventListener("click", (e) => (e.target as Element).closest("button") && this.onclick());
+    addEventListener("keydown", (e) => {
+      if (e.code !== "Escape" || !this.back || document.pointerLockElement) return;
+      e.preventDefault();
+      this.back();
+    });
   }
 
   // --- loading and menu -----------------------------------------------------------------------------
@@ -260,6 +246,7 @@ export class Ui {
   closeSheets(): void {
     for (const node of this.overlay) node.remove();
     this.overlay = [];
+    this.back = null;
   }
 
   get sheetOpen(): boolean {
@@ -284,20 +271,21 @@ export class Ui {
       this.keys(),
       el("div", { class: "buttons" }, el("button", { class: "plank", onclick: done }, "Right you are")),
     );
+    this.back = done;
   }
 
+  /** What every key does now, wherever the player has put it. */
   private keys(): HTMLElement {
+    const walk = (["KeyW", "KeyA", "KeyS", "KeyD"] as const).map(keyFor);
+    const rest = (Object.keys(ACTIONS) as Action[]).slice(4);
+    const line = (keys: string[], what: string) =>
+      el("div", {}, ...keys.map((k) => el("b", {}, k)), ` ${what}`);
     return el(
       "div",
       { class: "keys" },
-      ...KEYS.map(([k, what]) =>
-        el(
-          "div",
-          {},
-          ...(k.includes("mouse") ? [k] : k.split(" ")).map((key) => el("b", {}, key)),
-          ` ${what}`,
-        ),
-      ),
+      line(walk, "walk"),
+      ...rest.map((a) => line([keyFor(a)], a === "Mouse0" ? "hold to carry" : ACTIONS[a])),
+      line(["Wheel"], "carry nearer or farther"),
     );
   }
 
@@ -305,22 +293,64 @@ export class Ui {
     this.closeSheets();
     const now = { ...s };
     const put = (part: Partial<Settings>) => change(Object.assign(now, part));
-    const slide = (key: "volume" | "music" | "sensitivity", max: number) =>
-      el("input", {
-        type: "range",
-        min: 0,
-        max,
-        step: 0.05,
-        value: String(now[key]),
-        "aria-label": key,
-        oninput: (e: Event) => put({ [key]: Number((e.target as HTMLInputElement).value) }),
-      });
-    const pick = el(
+    const again = () => this.settings(now, change, done);
+    type Key<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
+    let made = 0;
+    const row = (label: string, control: HTMLElement, about = "", extra: Child = null) => {
+      control.id = `set${made++}`;
+      return [
+        el("label", { htmlFor: control.id }, label, about && el("small", {}, about)),
+        el("div", {}, control, extra),
+      ];
+    };
+    const percent = (v: number) => `${Math.round(v * 100)}%`;
+    const slide = (
+      label: string,
+      key: Key<number>,
+      [min, max, step]: [number, number, number],
+      about = "",
+      show = percent,
+    ) => {
+      const value = el("output", {}, show(now[key]));
+      return row(
+        label,
+        el("input", {
+          type: "range",
+          min,
+          max,
+          step,
+          value: String(now[key]),
+          oninput: (e: Event) => {
+            put({ [key]: Number((e.target as HTMLInputElement).value) });
+            value.textContent = show(now[key]);
+          },
+        }),
+        about,
+        value,
+      );
+    };
+    const tick = (label: string, key: Key<boolean>, about = "") =>
+      row(
+        label,
+        el("input", {
+          type: "checkbox",
+          checked: now[key],
+          onchange: (e: Event) => put({ [key]: (e.target as HTMLInputElement).checked }),
+        }),
+        about,
+      );
+    const choose = (label: string, key: "carryToggle" | "crouchToggle" | "runToggle") => {
+      const pick = el(
+        "select",
+        { onchange: () => put({ [key]: pick.value === "press" }) },
+        el("option", { value: "hold", selected: !now[key] }, "Hold the key"),
+        el("option", { value: "press", selected: now[key] }, "Press once, press again"),
+      );
+      return row(label, pick);
+    };
+    const quality = el(
       "select",
-      {
-        "aria-label": "Picture",
-        onchange: () => put({ quality: pick.value as Settings["quality"] }),
-      },
+      { onchange: () => put({ quality: quality.value as Settings["quality"] }) },
       ...[
         ["auto", "Automatic"],
         ["high", "High"],
@@ -328,33 +358,105 @@ export class Ui {
         ["low", "Low"],
       ].map(([value, label]) => el("option", { value, selected: now.quality === value }, label)),
     );
+    const full = el("input", {
+      type: "checkbox",
+      checked: !!document.fullscreenElement,
+      onchange: () => void fullscreen(full.checked).then(() => (full.checked = !!document.fullscreenElement)),
+    });
+    const pages: Record<Tab, () => Child[]> = {
+      Sound: () => [
+        ...slide("Everything", "volume", [0, 1, 0.05]),
+        ...slide("Sounds", "effects", [0, 1, 0.05]),
+        ...slide("Music", "music", [0, 1, 0.05]),
+        ...tick("Captions", "captions", "Writes down important sounds, with an arrow to where they are"),
+        ...tick("Quiet in the background", "hush", "Silent while you look at another tab"),
+      ],
+      Picture: () => [
+        ...row("Detail", quality, "Automatic steps down if your computer struggles"),
+        ...row("Full screen", full),
+        ...slide("Field of view", "fov", [50, 85, 1], "", (v) => `${v}°`),
+        ...slide("Brightness", "brightness", [0.6, 1.8, 0.05]),
+        ...tick("Film grain", "grain"),
+        ...tick("Show frame rate", "rate"),
+      ],
+      Controls: () => [
+        ...slide("Mouse speed", "sensitivity", [0.1, 3, 0.05]),
+        ...tick("Mouse up looks down", "invert"),
+        ...choose("Carrying", "carryToggle"),
+        ...choose("Crouching", "crouchToggle"),
+        ...choose("Running", "runToggle"),
+        el("p", { class: "muted wide" }, "Click a key to change it. If it is taken, the two swap."),
+        el(
+          "div",
+          { class: "binds wide" },
+          ...(Object.keys(ACTIONS) as Action[]).map((action) => {
+            const button = el(
+              "button",
+              {
+                class: `key ${now.binds[action] === action ? "" : "moved"}`,
+                "aria-label": `${ACTIONS[action]}: ${keyName(now.binds[action])}`,
+                onclick: () => {
+                  button.textContent = "Press a key…";
+                  button.classList.add("waiting");
+                  nextKey((key) => {
+                    if (key) put({ binds: rebind(now.binds, action, key) });
+                    again();
+                  });
+                },
+              },
+              keyName(now.binds[action]),
+            );
+            return el("div", {}, button, el("span", {}, ACTIONS[action]));
+          }),
+        ),
+      ],
+      Comfort: () => [
+        ...slide("Shaking and bending", "motion", [0, 1, 0.05], "How much fright moves the picture"),
+        ...tick("Head bobs while walking", "bob"),
+        ...tick("Steady lights", "steady", "Lamps never flicker, not even in a night terror"),
+        ...slide("Text size", "text", [0.8, 1.5, 0.05]),
+        ...tick("Key hints", "hints", "Reminders beside your tool and whatever you carry"),
+      ],
+    };
     this.sheet(
       el("h2", {}, "Settings"),
       el(
         "div",
-        { class: "options" },
-        el("label", {}, "Volume"),
-        slide("volume", 1),
-        el("label", {}, "Music"),
-        slide("music", 1),
-        el("label", {}, "Mouse speed"),
-        slide("sensitivity", 3),
-        el("label", {}, "Mouse up looks down"),
-        el(
-          "div",
-          {},
-          el("input", {
-            type: "checkbox",
-            checked: now.invert,
-            "aria-label": "Invert mouse",
-            onchange: (e: Event) => put({ invert: (e.target as HTMLInputElement).checked }),
-          }),
+        { class: "tabs", role: "tablist" },
+        ...(Object.keys(pages) as Tab[]).map((name) =>
+          el(
+            "button",
+            {
+              role: "tab",
+              "aria-selected": name === this.tab,
+              onclick: () => {
+                this.tab = name;
+                again();
+              },
+            },
+            name,
+          ),
         ),
-        el("label", {}, "Picture"),
-        el("div", {}, pick),
       ),
-      el("div", { class: "buttons" }, el("button", { class: "plank", onclick: done }, "Done")),
+      el("div", { class: "options", role: "tabpanel", "aria-label": this.tab }, ...pages[this.tab]()),
+      el(
+        "div",
+        { class: "buttons" },
+        el("button", { class: "plank", onclick: done }, "Done"),
+        el(
+          "button",
+          {
+            class: "plank quiet",
+            onclick: () => {
+              put(defaults());
+              again();
+            },
+          },
+          "Put everything back",
+        ),
+      ),
     );
+    this.back = done;
   }
 
   pause(o: { code: string; resume: () => void; settings: () => void; leave: () => void }): void {
@@ -474,9 +576,19 @@ export class Ui {
     this.hideHud();
     this.shown = {};
     const parts = Object.fromEntries(
-      ["cross", "winks", "eye", "clock", "prompt", "toasts", "wrongs", "tool", "breath", "float"].map(
-        (id) => [id, el("div", { id })],
-      ),
+      [
+        "cross",
+        "winks",
+        "eye",
+        "clock",
+        "prompt",
+        "toasts",
+        "wrongs",
+        "tool",
+        "breath",
+        "float",
+        "captions",
+      ].map((id) => [id, el("div", { id })]),
     );
     parts.winks.innerHTML = `${WINK}<span class="big">0</span><span class="of">of ${QUOTA} winks</span>`;
     parts.eye.innerHTML = EYE;
@@ -549,16 +661,18 @@ export class Ui {
     this.once("cross", String(o.aim), (n) => n.classList.toggle("aim", o.aim));
   }
 
-  prompt(lines: [string, string][], under = ""): void {
-    this.once("prompt", JSON.stringify([lines, under]), (n) =>
+  /** What the crosshair is on; low keeps clear of whatever is being carried. */
+  prompt(lines: [string, string][], under = "", low = false): void {
+    this.once("prompt", JSON.stringify([lines, under, low]), (n) => {
+      n.classList.toggle("low", low);
       n.replaceChildren(
         ...lines.map(([key, text]) => el("div", {}, key && el("b", {}, key), ` ${text}`)),
         under && el("small", {}, under),
-      ),
-    );
+      );
+    });
   }
 
-  tool(kind: ToolKind | null, grudge: number, full: boolean): void {
+  tool(kind: ToolKind | null, grudge: number, full: boolean, hints: [string, string][] = []): void {
     const mood = full
       ? "has something in its mouth"
       : grudge < 25
@@ -568,13 +682,19 @@ export class Ui {
           : grudge < 70
             ? "cross with you"
             : "about to bite";
-    this.once("tool", `${kind}|${mood}`, (n) =>
+    this.once("tool", `${kind}|${mood}|${hints.join()}`, (n) =>
       n.replaceChildren(
         ...(kind
-          ? [
+          ? ([
               el("div", { class: "big" }, TOOL_NAMES[kind][0]),
               el("div", { class: `mood ${grudge >= 45 && !full ? "cross" : ""}` }, mood),
-            ]
+              hints.length > 0 &&
+                el(
+                  "div",
+                  { class: "hints" },
+                  ...hints.map(([key, what]) => el("span", {}, el("b", {}, key), ` ${what}`)),
+                ),
+            ].filter(Boolean) as Node[])
           : []),
       ),
     );
@@ -597,11 +717,90 @@ export class Ui {
     setTimeout(() => line.remove(), 4200);
   }
 
+  /** A sound in words. Hearing it again keeps the line up and turns its arrow. */
+  caption(text: string, arrow: string): void {
+    const box = this.hud.captions;
+    if (!box) return;
+    let line = [...box.children].find((n) => n.getAttribute("data-text") === text) as HTMLElement | undefined;
+    if (!line) {
+      line = el("div", { "data-text": text });
+      box.append(line);
+      while (box.children.length > 4) box.firstChild!.remove();
+    }
+    line.replaceChildren(el("i", {}, arrow), text);
+    clearTimeout(Number(line.dataset.timer));
+    const mine = line;
+    line.dataset.timer = String(setTimeout(() => mine.remove(), 2600));
+  }
+
+  setText(size: number): void {
+    document.documentElement.style.fontSize = `${size * 100}%`;
+  }
+
+  rate(fps: number | null): void {
+    const old = document.getElementById("rate");
+    if (fps === null) {
+      old?.remove();
+      return;
+    }
+    const box = old ?? el("div", { id: "rate" });
+    if (!old) this.root.append(box);
+    box.textContent = `${fps} fps`;
+  }
+
   /** Winks gained or lost, floating up from where it happened. */
   number(text: string, x: number, y: number, gain: boolean): void {
     if (!this.hud.float) return;
     const n = el("div", { class: `lost ${gain ? "gain" : ""}`, style: `left:${x}px;top:${y}px` }, text);
     this.hud.float.append(n);
     setTimeout(() => n.remove(), 1300);
+  }
+}
+
+/** Waits for one key or mouse button; Escape gives null. */
+function nextKey(then: (key: string | null) => void): void {
+  const stop = new AbortController();
+  const finish = (e: Event, key: string | null) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    stop.abort();
+    then(key);
+  };
+  const on = { capture: true, signal: stop.signal };
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.code === "Escape") finish(e, null);
+      else if (e.code && !/^(F\d+|Meta.*|Tab)$/.test(e.code)) finish(e, e.code);
+    },
+    on,
+  );
+  addEventListener(
+    "mousedown",
+    (e) => {
+      // The click and the menu that follow belong to this press, not to what is under it.
+      const over = new AbortController();
+      const swallow = (after: Event) => {
+        after.preventDefault();
+        after.stopImmediatePropagation();
+        if (after.type === "mouseup") setTimeout(() => over.abort(), 30);
+      };
+      for (const kind of ["mouseup", "click", "auxclick", "contextmenu"])
+        addEventListener(kind, swallow, { capture: true, signal: over.signal });
+      finish(e, `Mouse${e.button}`);
+    },
+    on,
+  );
+}
+
+async function fullscreen(on: boolean): Promise<void> {
+  try {
+    if (!on) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen();
+    // Where the browser allows it, Ctrl and W together no longer close the game.
+    const keys = navigator as { keyboard?: { lock?: (codes: string[]) => Promise<void> } };
+    await keys.keyboard?.lock?.(["KeyW", "KeyR", "KeyS", "KeyD"]);
+  } catch {
+    // Refused, or there is no such thing here: the tick box shows how it really is.
   }
 }

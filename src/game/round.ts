@@ -8,6 +8,7 @@ import { Lodger, Memory, Mover, Parcel, Tool } from "../render/puppets.ts";
 import { type Room, tick } from "../render/rooms.ts";
 import { Lit, shared } from "../render/surfaces.ts";
 import type { View } from "../render/view.ts";
+import { keyFor, prefs } from "../settings.ts";
 import { deadEnds, PITCH, roomAt } from "../sim/layout.ts";
 import {
   type Act,
@@ -41,6 +42,32 @@ const BUMPS: Record<MemoryKind, Parameters<Sound["play"]>[0]> = {
   clock: "bump_wood",
   piano: "bump_piano",
   horse: "bump_wood",
+};
+
+/** Sounds worth reading: the ones that tell you something. */
+const CAPTIONS: Record<string, string> = {
+  lodger_step: "heavy footsteps",
+  lodger_wake: "a lamp clicks on",
+  lodger_hear: "he stops and listens",
+  hunt: "a furious buzzing",
+  catch: "a lampshade snaps shut",
+  stun: "a bulb rattles",
+  tidy: "something is put back",
+  warn: "the house groans",
+  shift: "rooms grind past each other",
+  terror: "Mr. Pim screams in his sleep",
+  crack: "something chips",
+  phone: "a telephone jangles",
+  bump_glass: "glass knocks",
+  bump_piano: "a piano complains",
+  bump_heavy: "something heavy lands",
+  grumble: "a tool bites back",
+  hoy: "“Hoy!”",
+  yelp: "a yelp",
+  pop: "a balloon pops",
+  thud: "a parcel lands",
+  bell: "the bell",
+  alarm: "the alarm clock",
 };
 
 /** One night, as seen by one player: draws what the host says and moves this player's own body. */
@@ -175,7 +202,30 @@ export class Round {
     this.disposables.push(() => this.board.mesh.removeFromParent());
     this.arrange(start.layout);
     sound.walled = (p) => roomAt(this.me.layout, p[0], p[2])?.room !== this.here;
+    sound.heard = (name, at) => this.caption(name, at);
     ui.showHud();
+  }
+
+  /** Whether leaving now would cost anybody something. */
+  get running(): boolean {
+    return !this.over;
+  }
+
+  /** Writes down what was heard and where it came from. */
+  private caption(name: string, at?: V3): void {
+    const text = CAPTIONS[name];
+    if (!prefs.captions || !text) return;
+    if (!at) {
+      this.ui.caption(text, "");
+      return;
+    }
+    const [x, z] = [at[0] - this.me.p[0], at[2] - this.me.p[2]];
+    const far = Math.hypot(x, z);
+    if (far > 20) return;
+    const [s, c] = [Math.sin(this.me.yaw), Math.cos(this.me.yaw)];
+    const right = (x * c - z * s) * (this.me.flipped ? -1 : 1);
+    const turn = Math.round(Math.atan2(right, -x * s - z * c) / (Math.PI / 4));
+    this.ui.caption(text, far < 1.2 ? "" : "↑↗→↘↓↙←↖"[(turn + 8) % 8]);
   }
 
   private readonly disposables: (() => void)[] = [];
@@ -540,6 +590,7 @@ export class Round {
       this.send.act({ a: "grab", m: target.m, at: target.at });
       this.sound.play("cloth", { volume: 0.8 });
     }
+    if (!me.held) input.release("Mouse0"); // it was taken from us, or there was nothing there
     // Things to press E on: tools lying about, and the bell.
     const [eye, dir] = [me.eye, me.aim];
     const facing = (at: V3, far: number) => {
@@ -570,6 +621,11 @@ export class Round {
     const lines: [string, string][] = [];
     let under = "";
     if (me.held) {
+      if (prefs.hints && this.time - me.held.since < 6)
+        lines.push(
+          ["Wheel", "nearer or farther"],
+          [keyFor("Mouse0"), prefs.carryToggle ? "to let go" : "let go to drop"],
+        );
       const { kind } = this.start.memories[me.held.m];
       const others = snap.players.filter((p) => p.hold === me.held!.m && p.id !== this.net.id).length;
       if (
@@ -581,7 +637,7 @@ export class Round {
         under = "Too heavy for one";
     } else if (near >= 0) {
       const [name, what] = TOOL_NAMES[TOOL_KINDS[near]];
-      lines.push(["E", name]);
+      lines.push([keyFor("KeyE"), name]);
       under = what;
     } else if (target) {
       const { kind, worth } = this.start.memories[target.m];
@@ -590,10 +646,10 @@ export class Round {
       under = `${left} winks · ${MEMORY_NAMES[kind][1]}`;
     } else if (atBell)
       lines.push([
-        "E",
+        keyFor("KeyE"),
         snap.bank >= QUOTA ? "Ring the bell and go home" : `The bell (${QUOTA - snap.bank} winks to go)`,
       ]);
-    this.ui.prompt(lines, under);
+    this.ui.prompt(lines, under, !!me.held);
     this.ui.gauge({
       bank: snap.bank,
       stir: snap.stir,
@@ -604,7 +660,18 @@ export class Round {
       aim: !!target || near >= 0 || !!me.held,
     });
     const tool = mine && mine.tool >= 0 ? snap.tools[mine.tool] : null;
-    this.ui.tool(tool && mine ? TOOL_KINDS[mine.tool] : null, tool?.grudge ?? 0, tool?.full ?? false);
+    this.ui.tool(
+      tool && mine ? TOOL_KINDS[mine.tool] : null,
+      tool?.grudge ?? 0,
+      tool?.full ?? false,
+      prefs.hints
+        ? [
+            [keyFor("Mouse2"), "use"],
+            [keyFor("KeyR"), "say sorry"],
+            [keyFor("KeyQ"), "put down"],
+          ]
+        : [],
+    );
     this.ui.wrongs(me.wrong, me.tiny);
   }
 
@@ -615,7 +682,11 @@ export class Round {
     this.board.draw(s.bank, this.start.night, [...members.values()]);
     // Lamps gutter while the house moves, and in a night terror.
     const jitter =
-      this.shake > 0.3 || this.terror ? (Math.sin(time * 47) * Math.sin(time * 31) > 0.15 ? 1 : 0.35) : 1;
+      !prefs.steady && (this.shake > 0.3 || this.terror)
+        ? Math.sin(time * 47) * Math.sin(time * 31) > 0.15
+          ? 1
+          : 0.35
+        : 1;
     this.flicker += (jitter - this.flicker) * Math.min(1, dt * 25);
     const seen = this.seen();
     for (const [name, room] of Object.entries(assets.rooms)) {
@@ -908,7 +979,7 @@ export class Round {
           true,
         );
       }
-      this.bob += (1 - this.bob) * ease(8);
+      this.bob += ((prefs.bob ? 1 : 0) - this.bob) * ease(8);
     } else this.bob += (0 - this.bob) * ease(8);
     if (me.landed) {
       this.step(me.p, 0.9, false, true);
@@ -927,7 +998,7 @@ export class Round {
     this.roll += ((me.flipped ? Math.PI : 0) - this.roll) * ease(5);
     camera.position.copy(eye);
     camera.rotation.set(me.pitch, me.yaw, this.roll + Math.sin(this.stride) * 0.003 * this.bob, "YXZ");
-    let fov = 60 + (me.pace === 2 ? 4 : 0) + (me.tiny ? 4 : 0);
+    let fov = prefs.fov + (me.pace === 2 ? 4 : 0) + (me.tiny ? 4 : 0);
     const mine = this.snap?.players.find((p) => p.id === this.net.id);
     if (me.state === "caught" || me.state === "swallowed") {
       if (me.state === "caught") {
@@ -937,7 +1008,7 @@ export class Round {
         const face = this.lodger.face;
         camera.position.lerp(grip.setY(grip.y + 1.38).lerp(face, -0.12), 0.94);
         camera.lookAt(face.setY(face.y - 0.1));
-        camera.rotateZ(Math.sin(this.time * 13) * 0.05);
+        camera.rotateZ(Math.sin(this.time * 13) * 0.05 * prefs.motion);
         fov = 52;
         this.shake = Math.max(this.shake, 0.3);
         this.hurt = Math.max(this.hurt, 0.5);
@@ -952,7 +1023,7 @@ export class Round {
         this.shake = Math.max(this.shake, 0.25);
       }
     }
-    const k = this.shake * this.shake * 0.055;
+    const k = this.shake * this.shake * 0.055 * prefs.motion;
     camera.position.x += Math.sin(this.time * 61) * k;
     camera.position.y += Math.sin(this.time * 53) * k;
     camera.rotation.z += Math.sin(this.time * 47) * k * 0.6;
@@ -961,7 +1032,7 @@ export class Round {
     camera.updateMatrixWorld();
 
     // His sleep bends the far end of things.
-    const wild = mood * mood * (this.terror ? 1.5 : 1) + (this.shake > 0.5 ? 0.5 : 0);
+    const wild = (mood * mood * (this.terror ? 1.5 : 1) + (this.shake > 0.5 ? 0.5 : 0)) * prefs.motion;
     shared.bend.value.set(
       Math.sin(this.time * 0.53) * 0.007 * wild,
       Math.sin(this.time * 0.37 + 1) * 0.006 * wild,
@@ -971,7 +1042,9 @@ export class Round {
     finish.set("lids", this.lids < 0.01 ? 0 : this.lids);
     finish.set("mood", mood);
     finish.set("hurt", this.hurt);
-    view.aberration.offset.setScalar(0.0005 + 0.0022 * mood + this.hurt * 0.003 + this.shake * 0.002);
+    view.aberration.offset.setScalar(
+      0.0005 + (0.0022 * mood + this.hurt * 0.003 + this.shake * 0.002) * prefs.motion,
+    );
 
     const c = me.aim;
     const lampAt = camera.localToWorld(new THREE.Vector3(-0.1, 0.16, 0.05));
@@ -1074,6 +1147,7 @@ export class Round {
     for (const m of this.movers.values()) m.tag.material.map?.dispose();
     for (const { lit } of [...this.memories, ...this.tools]) lit.dispose();
     for (const lit of this.handLit) lit.dispose();
+    this.sound.heard = null;
     this.ui.black(null);
     this.ui.hideHud();
     this.me.free();

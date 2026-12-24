@@ -85,6 +85,16 @@ const REFLECT_GLSL = /* glsl */ `
 #endif
 `;
 
+/** Cloth has a nap that catches light at its edges, and glass is only seen where it turns away. */
+const FUZZ: Record<string, number> = { felt: 0.9, weave: 0.45, velvet: 1.6 };
+const EDGE_GLSL = /* glsl */ `
+{
+  float turned = 1.0 - saturate(dot(geometryNormal, geometryViewDir));
+  outgoingLight += (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * uFuzz * turned * turned * turned;
+  diffuseColor.a = mix(diffuseColor.a, 0.85, uGlass * pow(turned, 3.5));
+}
+`;
+
 const BEND_GLSL = /* glsl */ `
 #include <project_vertex>
 {
@@ -118,6 +128,8 @@ export function patch(
     uMareMap: { value: baked },
     uBend: shared.bend,
     uTime: shared.time,
+    uFuzz: { value: FUZZ[material.name.split("_")[0]] ?? 0 },
+    uGlass: { value: material.name.startsWith("plain_glass") ? 1 : 0 },
     ...extra.uniforms,
   };
   material.onBeforeCompile = (shader) => {
@@ -143,11 +155,14 @@ export function patch(
          #endif
          irradiance += ambient * PI;`;
     shader.fragmentShader =
-      `uniform float uTime;\nuniform sampler2D uMareMap;\n${extra.fragmentHead ?? ""}\n${PROBE_GLSL}\n${shader.fragmentShader}`
+      `uniform float uTime, uFuzz, uGlass;\nuniform sampler2D uMareMap;\n${extra.fragmentHead ?? ""}\n${PROBE_GLSL}\n${shader.fragmentShader}`
         .replace("#include <lights_fragment_maps>", `${ambient}\n${REFLECT_GLSL}`)
         // Vertex colour holds baked shade, not paint.
         .replace("#include <color_fragment>", "")
-        .replace("#include <opaque_fragment>", `${extra.fragment ?? ""}\n#include <opaque_fragment>`);
+        .replace(
+          "#include <opaque_fragment>",
+          `${baked ? "" : EDGE_GLSL}\n${extra.fragment ?? ""}\n#include <opaque_fragment>`,
+        );
   };
   material.customProgramCacheKey = () =>
     `${baked ? "baked" : "probe"}|${extra.vertex ?? ""}|${extra.fragment ?? ""}`;
@@ -166,7 +181,11 @@ export function dress(source: THREE.MeshStandardMaterial): THREE.MeshStandardMat
   if (source.name.startsWith("velvet") || source.name.startsWith("plain_glass"))
     material.side = THREE.DoubleSide;
   if (source.name.startsWith("plain_glass"))
-    Object.assign(material, { transparent: true, opacity: 0.26, depthWrite: false });
+    Object.assign(material, {
+      transparent: true,
+      opacity: source.name === "plain_glass" ? 0.07 : 0.3,
+      depthWrite: false,
+    });
   if (surface) {
     Object.assign(material, surface);
     material.roughness = source.metalness > 0.5 ? source.roughness * 2 : 1;
@@ -205,7 +224,7 @@ export class Lit {
         if (own) this.own.push(material);
       }
       node.material = material;
-      node.castShadow = node.receiveShadow = true;
+      node.castShadow = node.receiveShadow = !source.name.startsWith("plain_glass");
       const uniforms = material.userData.uniforms as Record<string, THREE.IUniform>;
       node.onBeforeRender = () => {
         const { room } = this;

@@ -156,14 +156,14 @@ export class Me {
     this.collider.setRadius(SIZE.radius * s);
 
     const swapped = this.wrong.includes("swapped") ? -1 : 1;
-    let side =
-      (input?.axis(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]) ?? 0) * swapped * (this.flipped ? -1 : 1);
-    let ahead = (input?.axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]) ?? 0) * swapped;
+    let side = (input?.axis("KeyA", "KeyD") ?? 0) * swapped * (this.flipped ? -1 : 1);
+    let ahead = (input?.axis("KeyS", "KeyW") ?? 0) * swapped;
     const n = Math.hypot(side, ahead) || 1;
     side /= n;
     ahead /= n;
-    this.crouch = input?.held("KeyC", "ControlLeft") ?? false;
+    this.crouch = input?.held("KeyC") ?? false;
     const going = side !== 0 || ahead !== 0;
+    if (!going || this.winded) input?.release("ShiftLeft");
     const run = going && !this.crouch && !this.winded && (input?.held("ShiftLeft") ?? false);
     this.breath = Math.max(0, Math.min(1, this.breath + dt * (run ? -0.15 : 0.12)));
     if (this.breath === 0) this.winded = true;

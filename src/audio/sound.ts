@@ -33,12 +33,14 @@ export class Sound {
   private readonly buffers = new Map<string, AudioBuffer>();
   /** Sounds that never arrived. They stay silent; the night goes on. */
   readonly missing: string[] = [];
+  /** Told of every sound, for captions. */
+  heard: ((name: Name, at?: V3) => void) | null = null;
   private master!: GainNode;
   private effects!: GainNode;
   private music!: GainNode;
   private readonly songs: Partial<Record<"music_menu" | "music_calm" | "music_tense" | "music_hunt", Loop>> =
     {};
-  private volumes = { master: 0.8, music: 0.7 };
+  private volumes = { master: 0.8, music: 0.7, effects: 1 };
   /** Whether a wall stands between the listener and a place. */
   walled: (at: V3) => boolean = () => false;
   private readonly recent = new Map<string, number>();
@@ -60,7 +62,7 @@ export class Sound {
     this.effects.connect(this.master);
     this.music.connect(this.master);
     this.master.connect(limit).connect(trim).connect(ctx.destination);
-    this.setVolumes(this.volumes.master, this.volumes.music);
+    this.setVolumes(this.volumes.master, this.volumes.music, this.volumes.effects);
     await Promise.all(
       Object.keys(index).map(async (name) => {
         try {
@@ -78,11 +80,12 @@ export class Sound {
     if (this.ctx?.state === "suspended") void this.ctx.resume();
   }
 
-  setVolumes(master: number, music: number): void {
-    this.volumes = { master, music };
+  setVolumes(master: number, music: number, effects: number): void {
+    this.volumes = { master, music, effects };
     if (!this.ctx) return;
     this.master.gain.value = master ** 1.6 * 1.3;
     this.music.gain.value = music ** 1.6;
+    this.effects.gain.value = effects ** 1.6;
   }
 
   listen(at: V3, yaw: number, roll: boolean): void {
@@ -144,6 +147,7 @@ export class Sound {
     o: { at?: V3; volume?: number; rate?: number; reach?: number; spread?: number } = {},
   ): void {
     const { ctx } = this;
+    this.heard?.(name, o.at);
     if (ctx?.state !== "running") return;
     // The same knock ten times in a frame is one knock.
     const last = this.recent.get(name) ?? -1;

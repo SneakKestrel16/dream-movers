@@ -1,4 +1,4 @@
-// The game in a hidden browser: node tests/play.mjs [crew|lodger|end]
+// The game in a hidden browser: node tests/play.mjs [crew|lodger|end|patchy|settings]
 // Scenarios have their own browser storage and rooms, so they run side by side.
 import assert from "node:assert/strict";
 import { open, page, serve } from "./browser.mjs";
@@ -196,7 +196,136 @@ async function patchy(context, errors, url, step) {
   step(`loaded although ${asked.size} files failed the first time`);
 }
 
-const scenarios = { crew, lodger, end, patchy };
+/** Changes settings as a player would, then looks for each one in a night. */
+async function settings(context, errors, url, step) {
+  let tab = await page(context, errors);
+  await tab.goto(url);
+  await tab.waitForSelector("#menu", { timeout: 40000 });
+  await wait(900); // the loading screen fades
+  const open = async (name) => {
+    if (!(await tab.locator(".tabs").count())) await tab.click('button:text-is("Settings")');
+    await tab.click(`[role=tab]:text-is("${name}")`);
+  };
+  const slide = (label, value) =>
+    tab.getByLabel(label).evaluate((n, v) => {
+      n.value = v;
+      n.dispatchEvent(new Event("input"));
+    }, String(value));
+  const key = async (label, code) => {
+    await tab.click(`.binds div:has(span:text-is("${label}")) button`);
+    if (code.startsWith("Mouse")) await tab.mouse.click(640, 360, { button: "middle" });
+    else await tab.keyboard.press(code);
+    await wait(60); // no faster than a hand
+  };
+  const kept = () => tab.evaluate(() => JSON.parse(localStorage.getItem("dream-movers-settings")));
+
+  await open("Sound");
+  await tab.getByLabel("Captions").check();
+  await shot(tab, "set_sound");
+  await open("Picture");
+  await slide("Field of view", 75);
+  await slide("Brightness", 1.4);
+  await tab.getByLabel("Film grain").uncheck();
+  await tab.getByLabel("Show frame rate").check();
+  await shot(tab, "set_picture");
+  await open("Comfort");
+  await slide("Shaking and bending", 0);
+  await tab.getByLabel("Steady lights").check();
+  await slide("Text size", 1.2);
+  await shot(tab, "set_comfort");
+  await slide("Text size", 1);
+  await open("Controls");
+  await tab.getByLabel("Carrying").selectOption("press");
+  await key("lamp on or off", "KeyL");
+  await key("wave and shout", "KeyE"); // taken: the two swap
+  await key("jump", "Mouse1");
+  await tab.click('.binds div:has(span:text-is("crouch (quiet)")) button');
+  await shot(tab, "set_controls");
+  const done = await tab.locator('button:text-is("Done")').boundingBox();
+  assert(done.y + done.height < 720, "the Done button is off the screen");
+  await tab.keyboard.press("Escape"); // changed their mind; the sheet stays
+  assert.equal(await tab.locator(".tabs").count(), 1, "Escape closed the settings instead of the question");
+  const { binds } = await kept();
+  assert.deepEqual(
+    [binds.KeyF, binds.KeyG, binds.KeyE, binds.Space, binds.KeyC],
+    ["KeyL", "KeyE", "KeyG", "Mouse1", "KeyC"],
+  );
+  await tab.keyboard.press("Escape");
+  assert.equal(await tab.locator(".tabs").count(), 0, "Escape did not close the settings");
+  step("changed by hand, and two keys swapped");
+
+  await tab.close();
+  tab = await alone(context, errors, url); // a new visit
+  assert.deepEqual(await kept().then((s) => [s.fov, s.grain, s.binds.KeyF]), [75, false, "KeyL"]);
+  const night = (f, arg) => tab.evaluate(f, arg);
+  assert(Math.abs((await night(() => window.game.view.camera.fov)) - 75) < 1, "the view is no wider");
+  assert(Math.abs((await night(() => window.game.view.finish.uniforms.get("exposure").value)) - 4.76) < 0.01);
+  assert.equal(await night(() => window.game.view.finish.uniforms.get("grain").value), 0);
+  assert.match(await tab.textContent("#rate"), /^\d+ fps$/);
+  const lamp = () => night(() => window.game.round.me.lamp);
+  await tab.keyboard.press("KeyF");
+  await wait(150);
+  assert.equal(await lamp(), true, "the old lamp key still works");
+  await tab.keyboard.press("KeyL");
+  await wait(150);
+  assert.equal(await lamp(), false, "the new lamp key does nothing");
+  await tab.keyboard.press("KeyL");
+  step("kept after a reload, and at work in the night");
+
+  // Carry with one press, let go with another; the hints name the player's own keys.
+  const m = await night(() => {
+    const { host, round } = window.game;
+    const m = host.sim.memories.find((q) => q.shape.size_class === "small");
+    host.sim.show(m, [5.4, 0.1, 1.7]);
+    round.me.teleport([5.4, 0.05, 3.4], 0);
+    return m.i;
+  });
+  await tab.mouse.move(640, 360);
+  await wait(800);
+  await night((i) => {
+    const { me, debug } = window.game.round;
+    const [p, e] = [debug.snap.memories[i].p, me.eye];
+    me.pitch = Math.atan2(p[1] + 0.12 - e[1], Math.hypot(p[0] - e[0], p[2] - e[2]));
+    me.yaw = Math.atan2(-(p[0] - e[0]), -(p[2] - e[2]));
+  }, m);
+  await wait(200);
+  const holds = () => night(() => window.game.host.sim.snapshot().players[0].hold);
+  await tab.mouse.click(640, 360);
+  await wait(700);
+  assert.equal(await holds(), m, "one press does not carry");
+  assert.match(await tab.textContent("#prompt"), /to let go/);
+  await shot(tab, "hints");
+  await tab.mouse.click(640, 360);
+  await wait(400);
+  assert.equal(await holds(), -1, "a second press does not let go");
+  step("carries with one press and lets go with the next");
+
+  await night(() => {
+    const { round } = window.game;
+    round.me.yaw = 0; // looking along -z, so something at +x is to the right
+    const p = round.me.p;
+    window.game.sound.play("lodger_step", { at: [p[0] + 5, 1, p[2]] });
+    round.onevent({ e: "warn" });
+  });
+  const lines = await tab.locator("#captions div").allTextContents();
+  assert.deepEqual(lines, ["→heavy footsteps", "the house groans"]);
+  await tab.keyboard.press("KeyG"); // now picks things up, so nobody waves
+  await shot(tab, "captions");
+  const still = await night(async () => {
+    const { view } = window.game;
+    const from = view.camera.rotation.z;
+    let most = 0;
+    for (let i = 0; i < 12; i++) {
+      await new Promise(requestAnimationFrame);
+      most = Math.max(most, Math.abs(view.camera.rotation.z - from));
+    }
+    return most;
+  });
+  assert(still < 1e-4, `the picture still shakes by ${still}`);
+  step("captions point the right way, and nothing shakes");
+}
+
+const scenarios = { crew, lodger, end, patchy, settings };
 const only = process.argv.slice(2);
 const [server, browser] = await Promise.all([serve(), open()]);
 const results = await Promise.all(

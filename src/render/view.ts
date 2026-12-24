@@ -11,6 +11,9 @@ import {
 } from "postprocessing";
 import * as THREE from "three";
 
+const EXPOSURE = 3.4;
+const GRAIN = 0.045;
+
 /** Last touch on the picture: exposure, film curve, grade, grain, vignette, eyelids. */
 class Finish extends Effect {
   constructor() {
@@ -46,17 +49,17 @@ class Finish extends Effect {
       }`,
       {
         uniforms: new Map<string, THREE.Uniform>([
-          ["exposure", new THREE.Uniform(3.4)],
+          ["exposure", new THREE.Uniform(EXPOSURE)],
           ["mood", new THREE.Uniform(0)],
           ["lids", new THREE.Uniform(0)],
           ["hurt", new THREE.Uniform(0)],
-          ["grain", new THREE.Uniform(0.045)],
+          ["grain", new THREE.Uniform(GRAIN)],
           ["clock", new THREE.Uniform(0)],
         ]),
       },
     );
   }
-  set(name: "exposure" | "mood" | "lids" | "hurt" | "clock", value: number): void {
+  set(name: "exposure" | "mood" | "lids" | "hurt" | "grain" | "clock", value: number): void {
     this.uniforms.get(name)!.value = value;
   }
 }
@@ -125,6 +128,12 @@ export class View {
     this.ao.enabled = quality !== "low";
     this.ao.setQualityMode(quality === "high" ? "Medium" : "Performance");
     this.resize();
+  }
+
+  /** The player's own taste: 1 is as the film was meant to look. */
+  setLook(brightness: number, grain: boolean): void {
+    this.finish.set("exposure", EXPOSURE * brightness);
+    this.finish.set("grain", grain ? GRAIN : 0);
   }
 
   resize(): void {

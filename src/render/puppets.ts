@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { prefs } from "../settings.ts";
 import type { LodgerView, MemoryKind, MemoryView, PlayerView, ToolKind, ToolView, V3 } from "../sim/types.ts";
 import { Lit } from "./surfaces.ts";
 
@@ -71,6 +72,10 @@ export class Mover {
       "head",
       "eye_l",
       "eye_r",
+      "brow_l",
+      "brow_r",
+      "smile",
+      "gasp",
       "arm_l",
       "arm_r",
       "fore_l",
@@ -172,6 +177,22 @@ export class Mover {
     const blink = (time + this.root.id * 0.7) % 3.7 < 0.12 ? 0.1 : v.state === "ok" ? 1 : 1.35;
     j.eye_l.scale.set(1, blink, 1);
     j.eye_r.scale.set(1, blink, 1);
+    // Brows up and mouth open when frightened, down and in when it is heavy.
+    const afraid = flail || (lodger.mode === "hunt" && lodger.here.distanceTo(this.at) < 7);
+    const strain = holding || v.pace === 2;
+    j.gasp.visible = afraid || time < this.waveUntil;
+    j.smile.visible = !j.gasp.visible;
+    j.smile.scale.set(1, strain ? 0.25 : v.sorry ? -1 : 1, 1);
+    j.gasp.scale.setScalar(flail ? 1.1 + 0.2 * Math.sin(time * 17) : 1);
+    for (const [side, m] of [
+      ["l", 1],
+      ["r", -1],
+    ] as const) {
+      const brow = j[`brow_${side}`];
+      brow.userData.y ??= brow.position.y;
+      brow.position.y = brow.userData.y + (afraid ? 0.012 : strain ? -0.01 : 0) + shake(7 + m) * 0.12;
+      brow.rotation.z = m * (afraid || v.sorry ? 0.34 : strain ? -0.3 : 0.04);
+    }
   }
 }
 
@@ -321,13 +342,15 @@ export class Lodger {
       ),
       ease(dt, 7),
     );
-    const wild = hunting
-      ? 0.8 + 0.2 * Math.sin(time * 31) * Math.sin(time * 17)
-      : v.mode === "stunned"
-        ? Math.sin(time * 40) > 0
-          ? 1
-          : 0.15
-        : 0.94 + 0.06 * Math.sin(time * 9);
+    const wild = prefs.steady
+      ? 1
+      : hunting
+        ? 0.8 + 0.2 * Math.sin(time * 31) * Math.sin(time * 17)
+        : v.mode === "stunned"
+          ? Math.sin(time * 40) > 0
+            ? 1
+            : 0.15
+          : 0.94 + 0.06 * Math.sin(time * 9);
     this.flick += (wild - this.flick) * ease(dt, 30);
     const power = this.flick * (v.s < 0.9 ? 0.35 : 1);
     this.shade.color.copy(this.hue).multiplyScalar(0.95 * power);
@@ -407,7 +430,6 @@ export class Memory {
     this.kind = kind;
     this.model = part(cast, kind).clone(true);
     glow(this.model, "glow_flame", 0xffa040, 10);
-    glow(this.model, "glow_bowl", 0x2f6f80, 0.35);
     this.lit = new Lit(this.model, true, {
       uniforms: { uFade: this.fade, uShine: this.shine },
       fragmentHead: "uniform float uFade, uShine;",

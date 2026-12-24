@@ -1,5 +1,7 @@
 // The rules, without a browser: node tests/rules.mjs
+
 import assert from "node:assert/strict";
+import { defaults, rebind, restored } from "../src/settings.ts";
 import { carried, makeLayout, placed, Rng, shiftLayout } from "../src/sim/layout.ts";
 import { Nav } from "../src/sim/nav.ts";
 import { Sim } from "../src/sim/sim.ts";
@@ -25,6 +27,18 @@ const one = (sim, kind) => {
 };
 const near = (a, b, d = 0.05) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < d;
 
+check("settings survive old saves, nonsense and swapped keys", () => {
+  const fresh = defaults();
+  assert.deepEqual(restored(null), fresh);
+  assert.deepEqual(restored({ quality: "ultra", fov: "wide", volume: Number.NaN, spare: 1 }), fresh);
+  const old = restored({ volume: 0.3, invert: true, quality: "low" }); // from before there was more
+  assert.deepEqual([old.volume, old.invert, old.quality, old.fov], [0.3, true, "low", 60]);
+  assert.deepEqual(restored({ binds: { KeyF: "KeyG" } }).binds, fresh.binds, "two actions on one key");
+  const swapped = rebind(fresh.binds, "KeyF", "KeyG");
+  assert.deepEqual([swapped.KeyF, swapped.KeyG], ["KeyG", "KeyF"]);
+  assert.deepEqual(restored({ binds: swapped }).binds, swapped);
+  assert.equal(new Set(Object.values(rebind(swapped, "Space", "Mouse3"))).size, Object.keys(swapped).length);
+});
 check("every room can be walked to from every other, whatever the house does", () => {
   const nav = new Nav(rooms);
   const open = (r) => nav.point(nav.nearest(...(([x, , z]) => [x, z])(placed(r, [0.8, 0, 4.6]))));
