@@ -836,6 +836,8 @@ export class Round {
       ]) {
         const next = layout.find((p) => p.x === at.x + dx && p.z === at.z + dz);
         if (!next || out.has(next.room)) continue;
+        // From the street the side rooms would show past the corners of the house.
+        if (first.room === "kerb" && next.x !== first.x) continue;
         if ((at.room === "kerb" || next.room === "kerb") && at.room !== "sleeper" && next.room !== "sleeper")
           continue;
         door.center.set((at.x + dx / 2) * PITCH, 1.5, (at.z + dz / 2) * PITCH);
